@@ -1,0 +1,389 @@
+// Evidencia nadčasov — Cloudflare Worker + D1
+// Heslo si nastavíš pri prvom otvorení appky (uloží sa ako hash v D1). Tabuľky sa vytvoria samé.
+// Voliteľne: premenná SETUP_CODE — prvé nastavenie hesla pôjde len s týmto kódom.
+
+const COOKIE = "nadcasy_s";
+const SESSION_DAYS = 90;
+const PBKDF2_ITER = 100000; // maximum, ktoré Workers dovolia
+const MAX_FAILS = 10, LOCK_MIN = 15;
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS entries (
+    date TEXT PRIMARY KEY, start TEXT, end TEXT,
+    break_min INTEGER NOT NULL DEFAULT 0, norm_min INTEGER NOT NULL DEFAULT 480,
+    comp_min INTEGER NOT NULL DEFAULT 0, note TEXT,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+];
+let schemaReady = false;
+async function ensureSchema(env) {
+  if (schemaReady) return;
+  await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));
+  schemaReady = true;
+}
+const getSetting = async (env, k) =>
+  (await env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(k).first("value")) ?? null;
+const setSetting = (env, k, v) =>
+  env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(k, String(v)).run();
+
+const HTML_HEADERS = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" };
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const path = url.pathname;
+    await ensureSchema(env);
+    const pwHash = await getSetting(env, "pw_hash");
+
+    if (!pwHash) {
+      if (path === "/api/setup" && req.method === "POST") return setup(req, env);
+      if (path.startsWith("/api/")) return json({ error: "setup required" }, 401);
+      return new Response(SETUP_HTML(!!env.SETUP_CODE), { headers: HTML_HEADERS });
+    }
+
+    if (path === "/api/login" && req.method === "POST") return login(req, env, pwHash);
+    if (path === "/api/logout" && req.method === "POST") {
+      return json({ ok: true }, 200, { "Set-Cookie": `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict` });
+    }
+
+    const authed = await isAuthed(req, env);
+    if (path.startsWith("/api/")) {
+      if (!authed) return json({ error: "unauthorized" }, 401);
+      return api(req, env, path);
+    }
+    return new Response(authed ? APP_HTML(env) : LOGIN_HTML, { headers: HTML_HEADERS });
+  },
+};
+
+// ---------- API ----------
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+async function api(req, env, path) {
+  if (path === "/api/entries" && req.method === "GET") {
+    const { results } = await env.DB.prepare(
+      "SELECT date, start, end, break_min, norm_min, comp_min, note FROM entries ORDER BY date"
+    ).all();
+    return json(results);
+  }
+
+  const m = path.match(/^\/api\/entries\/(\d{4}-\d{2}-\d{2})$/);
+  if (m) {
+    const date = m[1];
+    if (req.method === "DELETE") {
+      await env.DB.prepare("DELETE FROM entries WHERE date = ?").bind(date).run();
+      return json({ ok: true });
+    }
+    if (req.method === "PUT") {
+      let b;
+      try { b = await req.json(); } catch { return json({ error: "Neplatné dáta" }, 400); }
+      const start = b.start || null;
+      const end = b.end || null;
+      if ((start && !TIME_RE.test(start)) || (end && !TIME_RE.test(end))) return json({ error: "Neplatný čas" }, 400);
+      if (!!start !== !!end) return json({ error: "Zadaj príchod aj odchod" }, 400);
+      const int = (v, max) => {
+        const n = Math.round(Number(v) || 0);
+        return Math.min(Math.max(n, 0), max);
+      };
+      const row = [
+        date, start, end,
+        int(b.break_min, 1440), int(b.norm_min, 1440), int(b.comp_min, 1440),
+        (b.note || "").toString().slice(0, 500) || null,
+      ];
+      await env.DB.prepare(
+        `INSERT INTO entries (date, start, end, break_min, norm_min, comp_min, note, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+         ON CONFLICT(date) DO UPDATE SET start=excluded.start, end=excluded.end, break_min=excluded.break_min,
+           norm_min=excluded.norm_min, comp_min=excluded.comp_min, note=excluded.note, updated_at=excluded.updated_at`
+      ).bind(...row).run();
+      return json({ ok: true });
+    }
+  }
+  return json({ error: "not found" }, 404);
+}
+
+// ---------- Auth ----------
+
+const enc = new TextEncoder();
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const unhex = (s) => new Uint8Array(s.match(/../g).map((h) => parseInt(h, 16)));
+
+async function pbkdf2(password, salt) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: PBKDF2_ITER }, key, 256));
+}
+
+async function setup(req, env) {
+  let b = {};
+  try { b = await req.json(); } catch {}
+  if (env.SETUP_CODE && b.code !== env.SETUP_CODE) return json({ error: "Nesprávny kód na nastavenie." }, 403);
+  const pw = String(b.password || "");
+  if (pw.length < 8) return json({ error: "Heslo musí mať aspoň 8 znakov." }, 400);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const stored = `${hex(salt)}:${await pbkdf2(pw, salt)}`;
+  // nastaví heslo len ak ešte nie je nastavené (ochrana pred súbežným nastavením)
+  const r = await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('pw_hash', ?)").bind(stored).run();
+  if (!r.meta.changes) return json({ error: "Heslo už je nastavené." }, 409);
+  await setSetting(env, "session_key", hex(crypto.getRandomValues(new Uint8Array(32))));
+  return issueSession(env);
+}
+
+async function login(req, env, pwHash) {
+  const lockedUntil = Number(await getSetting(env, "locked_until")) || 0;
+  if (lockedUntil > Date.now()) {
+    return json({ error: `Príliš veľa pokusov, skús znova o ${Math.ceil((lockedUntil - Date.now()) / 60000)} min.` }, 429);
+  }
+  let pw = "";
+  try { pw = String((await req.json()).password || ""); } catch {}
+  const [saltHex, hash] = pwHash.split(":");
+  if (!(await safeEqual(await pbkdf2(pw, unhex(saltHex)), hash))) {
+    const fails = (Number(await getSetting(env, "fails")) || 0) + 1;
+    if (fails >= MAX_FAILS) {
+      await setSetting(env, "locked_until", Date.now() + LOCK_MIN * 60000);
+      await setSetting(env, "fails", 0);
+    } else await setSetting(env, "fails", fails);
+    return json({ error: "Nesprávne heslo" }, 401);
+  }
+  await setSetting(env, "fails", 0);
+  return issueSession(env);
+}
+
+async function issueSession(env) {
+  const exp = Date.now() + SESSION_DAYS * 864e5;
+  const token = `${exp}.${await sign(String(exp), env)}`;
+  return json({ ok: true }, 200, {
+    "Set-Cookie": `${COOKIE}=${token}; Path=/; Max-Age=${SESSION_DAYS * 86400}; HttpOnly; Secure; SameSite=Strict`,
+  });
+}
+
+async function isAuthed(req, env) {
+  const c = req.headers.get("Cookie") || "";
+  const m = c.match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
+  if (!m) return false;
+  const [exp, sig] = m[1].split(".");
+  if (!exp || !sig || Number(exp) < Date.now()) return false;
+  return safeEqual(sig, await sign(exp, env));
+}
+
+async function sign(data, env) {
+  const secret = await getSetting(env, "session_key");
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", key, enc.encode(data)));
+}
+
+async function safeEqual(a, b) {
+  const [ha, hb] = await Promise.all([crypto.subtle.digest("SHA-256", enc.encode(a)), crypto.subtle.digest("SHA-256", enc.encode(b))]);
+  const x = new Uint8Array(ha), y = new Uint8Array(hb);
+  let d = 0;
+  for (let i = 0; i < x.length; i++) d |= x[i] ^ y[i];
+  return d === 0;
+}
+
+function json(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers },
+  });
+}
+
+// ---------- HTML ----------
+
+const BASE_CSS = `
+:root{--bg:#f6f7f9;--card:#fff;--text:#1b1f24;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb;--pos:#15803d;--neg:#b91c1c;--weekend:#f1f2f5;--today:#eef4ff}
+@media (prefers-color-scheme:dark){:root{--bg:#111318;--card:#1a1d24;--text:#e8eaed;--muted:#9aa0a6;--line:#2a2e37;--accent:#60a5fa;--pos:#4ade80;--neg:#f87171;--weekend:#16191f;--today:#1c2638}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:8px 14px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{color:var(--neg)}
+input,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px}
+`;
+
+const LOGIN_HTML = `<!doctype html><html lang="sk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nadčasy</title><style>${BASE_CSS}
+.box{max-width:340px;margin:18vh auto 0;padding:28px}
+h1{font-size:20px;margin:0 0 16px}.err{color:var(--neg);font-size:14px;min-height:20px;margin-top:8px}
+</style></head><body>
+<form class="card box" id="f"><h1>Evidencia nadčasov</h1>
+<label for="pw">Heslo</label><input id="pw" type="password" autocomplete="current-password" autofocus>
+<div class="err" id="err"></div><button class="primary" style="width:100%">Prihlásiť</button></form>
+<script>
+f.onsubmit=async e=>{e.preventDefault();err.textContent="";
+const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:pw.value})});
+if(r.ok)location.reload();else err.textContent=(await r.json().catch(()=>({}))).error||"Nesprávne heslo";};
+</script></body></html>`;
+
+const SETUP_HTML = (needCode) => `<!doctype html><html lang="sk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nadčasy</title><style>${BASE_CSS}
+.box{max-width:360px;margin:14vh auto 0;padding:28px}
+h1{font-size:20px;margin:0 0 6px}p{color:var(--muted);font-size:14px;margin:0 0 16px}
+.f{margin-bottom:12px}.err{color:var(--neg);font-size:14px;min-height:20px;margin-bottom:8px}
+</style></head><body>
+<form class="card box" id="f"><h1>Evidencia nadčasov</h1><p>Prvé spustenie — nastav si heslo do appky (aspoň 8 znakov).</p>
+${needCode ? '<div class="f"><label for="code">Kód na nastavenie</label><input id="code" autocomplete="off"></div>' : ""}
+<div class="f"><label for="pw">Heslo</label><input id="pw" type="password" autocomplete="new-password" autofocus></div>
+<div class="f"><label for="pw2">Heslo znova</label><input id="pw2" type="password" autocomplete="new-password"></div>
+<div class="err" id="err"></div><button class="primary" style="width:100%">Nastaviť heslo</button></form>
+<script>
+f.onsubmit=async e=>{e.preventDefault();err.textContent="";
+if(pw.value!==pw2.value)return err.textContent="Heslá sa nezhodujú";
+const code=document.getElementById("code");
+const r=await fetch("/api/setup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:pw.value,code:code?code.value:undefined})});
+if(r.ok)location.reload();else err.textContent=(await r.json().catch(()=>({}))).error||"Chyba";};
+</script></body></html>`;
+
+const APP_HTML = (env) => `<!doctype html><html lang="sk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nadčasy</title><style>${BASE_CSS}
+.wrap{max-width:860px;margin:0 auto;padding:20px 16px 60px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+h1{font-size:20px;margin:0}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
+.stat{padding:12px 14px}.stat .k{font-size:12px;color:var(--muted)}.stat .v{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.nav{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid var(--line)}
+.nav b{font-size:16px;text-transform:capitalize}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:12px;color:var(--muted);font-weight:500}
+td.num,th.num{text-align:right}
+tr.day{cursor:pointer}tr.day:hover td{background:var(--today)}
+tr.we td{background:var(--weekend);color:var(--muted)}
+tr.today td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+td.note{white-space:normal;color:var(--muted);font-size:13px;max-width:220px}
+.pos{color:var(--pos)}.neg{color:var(--neg)}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);padding:20px;width:min(420px,calc(100vw - 32px))}
+dialog::backdrop{background:#0006}
+dialog h2{font-size:17px;margin:0 0 14px;text-transform:capitalize}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.calc{font-size:14px;color:var(--muted);margin:4px 0 14px}
+.actions{display:flex;gap:8px;justify-content:space-between}
+.hide-sm{}
+@media (max-width:640px){.stats{grid-template-columns:1fr 1fr}.hide-sm{display:none}th,td{padding:8px 6px}}
+</style></head><body><div class="wrap">
+<header><h1>Evidencia nadčasov</h1><div style="display:flex;gap:8px"><button id="csv">Export CSV</button><button id="logout">Odhlásiť</button></div></header>
+<div class="stats">
+ <div class="card stat"><div class="k">Zostatok celkom</div><div class="v" id="sBal">–</div></div>
+ <div class="card stat"><div class="k">Nadčasy v mesiaci</div><div class="v" id="sOt">–</div></div>
+ <div class="card stat"><div class="k">Čerpanie v mesiaci</div><div class="v" id="sComp">–</div></div>
+ <div class="card stat"><div class="k">Odpracované v mesiaci</div><div class="v" id="sWork">–</div></div>
+</div>
+<div class="card">
+ <div class="nav"><button id="prev">‹</button><b id="month"></b><button id="next">›</button></div>
+ <table><thead><tr><th>Deň</th><th>Príchod</th><th>Odchod</th><th class="num hide-sm">Prest.</th><th class="num hide-sm">Odprac.</th><th class="num">Nadčas</th><th class="num">Čerp.</th><th class="hide-sm">Poznámka</th></tr></thead>
+ <tbody id="rows"></tbody></table>
+</div></div>
+
+<dialog id="dlg"><form id="form" method="dialog">
+ <h2 id="dTitle"></h2>
+ <div class="grid">
+  <div><label>Príchod</label><input type="time" id="fStart"></div>
+  <div><label>Odchod</label><input type="time" id="fEnd"></div>
+  <div><label>Prestávka (min)</label><input type="number" min="0" step="5" id="fBreak"></div>
+  <div><label>Norma dňa (h)</label><input type="number" min="0" step="0.25" id="fNorm"></div>
+  <div style="grid-column:1/-1"><label>Čerpanie nadčasov / náhradné voľno (h)</label><input type="number" min="0" step="0.25" id="fComp"></div>
+  <div style="grid-column:1/-1"><label>Poznámka</label><textarea id="fNote" rows="2"></textarea></div>
+ </div>
+ <div class="calc" id="fCalc"></div>
+ <div class="actions"><button type="button" class="danger" id="fDel">Zmazať</button>
+  <div style="display:flex;gap:8px"><button type="button" id="fCancel">Zrušiť</button><button class="primary" id="fSave">Uložiť</button></div></div>
+</form></dialog>
+
+<script>
+const DEFAULT_NORM=${Number(env.DEFAULT_NORM_MIN) || 480};
+const DEFAULT_BREAK=30;
+let entries={}, cur=new Date(); cur.setDate(1);
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,"0");
+const iso=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const toMin=t=>{const[h,m]=t.split(":").map(Number);return h*60+m};
+const fmt=(m,sign)=>{if(m==null)return"";const s=m<0?"−":(sign&&m>0?"+":"");m=Math.abs(m);return s+Math.floor(m/60)+":"+pad(m%60)};
+const cls=m=>m>0?"pos":m<0?"neg":"";
+
+// Slovenské sviatky (dni pracovného pokoja)
+function easter(y){const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1;return new Date(y,mo-1,da)}
+const hcache={};
+function holidays(y){if(hcache[y])return hcache[y];
+ // Pozn.: 1.9. (od 2025) a 15.9. + 17.11. (od 2026) nie sú dňami pracovného pokoja — norma dňa sa dá vždy prepísať ručne.
+ const s=new Set(["01-01","01-06","05-01","05-08","07-05","08-29","11-01","12-24","12-25","12-26"].map(x=>y+"-"+x));
+ if(y<2025)s.add(y+"-09-01");
+ if(y<2026){s.add(y+"-09-15");s.add(y+"-11-17")}
+ const e=easter(y);for(const off of[-2,1]){const d=new Date(e);d.setDate(d.getDate()+off);s.add(iso(d))}
+ return hcache[y]=s}
+const isOff=d=>d.getDay()===0||d.getDay()===6||holidays(d.getFullYear()).has(iso(d));
+const defNorm=d=>isOff(d)?0:DEFAULT_NORM;
+
+function calc(e){
+ if(!e)return{worked:null,ot:0,comp:0};
+ let worked=null,ot=0;
+ if(e.start&&e.end){let w=toMin(e.end)-toMin(e.start);if(w<0)w+=1440;worked=Math.max(0,w-(e.break_min||0));ot=worked-(e.norm_min||0)}
+ return{worked,ot,comp:e.comp_min||0}}
+
+async function load(){const r=await fetch("/api/entries");if(r.status===401)return location.reload();
+ entries={};for(const e of await r.json())entries[e.date]=e;render()}
+
+function render(){
+ const y=cur.getFullYear(),m=cur.getMonth(),today=iso(new Date());
+ $("month").textContent=cur.toLocaleDateString("sk-SK",{month:"long",year:"numeric"});
+ let bal=0;for(const e of Object.values(entries)){const c=calc(e);bal+=c.ot-c.comp}
+ let ot=0,comp=0,work=0,html="";
+ const days=new Date(y,m+1,0).getDate();
+ for(let i=1;i<=days;i++){
+  const d=new Date(y,m,i),k=iso(d),e=entries[k],c=calc(e);
+  ot+=c.ot;comp+=c.comp;work+=c.worked||0;
+  const wd=d.toLocaleDateString("sk-SK",{weekday:"short"});
+  html+='<tr class="day'+(isOff(d)?" we":"")+(k===today?" today":"")+'" data-d="'+k+'">'+
+   "<td>"+i+". "+wd+"</td><td>"+(e?.start||"")+"</td><td>"+(e?.end||"")+"</td>"+
+   '<td class="num hide-sm">'+(e?.start?e.break_min:"")+"</td>"+
+   '<td class="num hide-sm">'+fmt(c.worked)+"</td>"+
+   '<td class="num '+cls(c.ot)+'">'+(e?.start?fmt(c.ot,true):"")+"</td>"+
+   '<td class="num">'+(c.comp?fmt(c.comp):"")+"</td>"+
+   '<td class="note hide-sm"></td></tr>';
+ }
+ $("rows").innerHTML=html;
+ // poznámky cez textContent (bez HTML injekcie)
+ for(const tr of $("rows").children){const e=entries[tr.dataset.d];if(e?.note)tr.querySelector(".note").textContent=e.note}
+ $("sBal").textContent=fmt(bal,true);$("sBal").className="v "+cls(bal);
+ $("sOt").textContent=fmt(ot,true);$("sOt").className="v "+cls(ot);
+ $("sComp").textContent=fmt(comp);$("sWork").textContent=fmt(work);
+}
+
+let editing=null;
+function open(k){
+ editing=k;const d=new Date(k+"T00:00"),e=entries[k];
+ $("dTitle").textContent=d.toLocaleDateString("sk-SK",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+ $("fStart").value=e?.start||"";$("fEnd").value=e?.end||"";
+ $("fBreak").value=e?e.break_min:(isOff(d)?0:DEFAULT_BREAK);
+ $("fNorm").value=((e?e.norm_min:defNorm(d))/60);
+ $("fComp").value=e?.comp_min?e.comp_min/60:"";
+ $("fNote").value=e?.note||"";$("fDel").style.visibility=e?"visible":"hidden";
+ updCalc();$("dlg").showModal();if(!e)$("fStart").focus();
+}
+function formData(){return{start:$("fStart").value,end:$("fEnd").value,break_min:+$("fBreak").value||0,
+ norm_min:Math.round((+$("fNorm").value||0)*60),comp_min:Math.round((+$("fComp").value||0)*60),note:$("fNote").value.trim()}}
+function updCalc(){const f=formData(),c=calc(f);
+ $("fCalc").innerHTML=c.worked==null?"Zadaj príchod a odchod.":'Odpracované <b>'+fmt(c.worked)+'</b> · nadčas <b class="'+cls(c.ot)+'">'+fmt(c.ot,true)+"</b>"}
+["fStart","fEnd","fBreak","fNorm"].forEach(id=>$(id).addEventListener("input",updCalc));
+
+$("rows").onclick=e=>{const tr=e.target.closest("tr.day");if(tr)open(tr.dataset.d)};
+$("form").onsubmit=async e=>{e.preventDefault();const f=formData();
+ if(!!f.start!==!!f.end)return alert("Zadaj príchod aj odchod (alebo ani jedno).");
+ const r=await fetch("/api/entries/"+editing,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(f)});
+ if(!r.ok)return alert((await r.json().catch(()=>({}))).error||"Chyba pri ukladaní");
+ entries[editing]={date:editing,...f};$("dlg").close();render()};
+$("fDel").onclick=async()=>{if(!confirm("Zmazať záznam?"))return;
+ await fetch("/api/entries/"+editing,{method:"DELETE"});delete entries[editing];$("dlg").close();render()};
+$("fCancel").onclick=()=>$("dlg").close();
+$("prev").onclick=()=>{cur.setMonth(cur.getMonth()-1);render()};
+$("next").onclick=()=>{cur.setMonth(cur.getMonth()+1);render()};
+$("logout").onclick=async()=>{await fetch("/api/logout",{method:"POST"});location.reload()};
+$("csv").onclick=()=>{
+ const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+ let out="Dátum;Príchod;Odchod;Prestávka (min);Norma (h);Odpracované (h);Nadčas (h);Čerpanie (h);Poznámka\\n";
+ for(const k of Object.keys(entries).sort()){const e=entries[k],c=calc(e),h=m=>m==null?"":(m/60).toFixed(2).replace(".",",");
+  out+=[k,e.start||"",e.end||"",e.break_min,h(e.norm_min),h(c.worked),e.start?h(c.ot):"",h(c.comp),q(e.note)].join(";")+"\\n"}
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\\ufeff"+out],{type:"text/csv"}));a.download="nadcasy.csv";a.click()};
+load();
+</script></body></html>`;

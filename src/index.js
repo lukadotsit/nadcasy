@@ -333,15 +333,15 @@ tr.week .ws{display:flex;gap:14px;color:var(--muted)}tr.week .ws b{color:var(--t
 .tcol h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px;font-weight:600;display:flex;justify-content:space-between}
 .tcol h3 span{text-transform:none;letter-spacing:0;font-weight:400}
 .tl{list-style:none;margin:0 0 8px;padding:0}
-.tl li{display:flex;align-items:flex-start;gap:9px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.tl li{display:flex;align-items:center;gap:9px;padding:6px 0;border-bottom:1px dashed var(--line)}
 .tl li:last-child{border-bottom:0}
-.tl input[type=checkbox]{width:18px;height:18px;margin:2px 0 0;flex:none;accent-color:var(--orange);cursor:pointer}
+.tl input[type=checkbox]{width:18px;height:18px;margin:0;flex:none;accent-color:var(--orange);cursor:pointer}
 .tl .tt{flex:1;word-break:break-word}.tl li.done .tt{text-decoration:line-through;color:var(--muted)}
 .tl .from{font-size:11px;color:var(--pos);background:var(--today);border-radius:6px;padding:1px 6px;margin-left:6px;white-space:nowrap}
-.tl .del{border:0;background:none;color:var(--muted);padding:0 4px;font-size:18px;line-height:1;opacity:.5}.tl li:hover .del{opacity:1}
+.tl .del{border:0;background:none;color:var(--muted);padding:0;width:32px;height:28px;margin:-4px -6px -4px 0;font-size:20px;line-height:1;opacity:.5;flex:none;touch-action:manipulation}.tl li:hover .del{opacity:1}
 .tl .empty{color:var(--muted);font-size:13px;border:0}
-.tadd{display:flex}.tadd input{padding:7px 10px;font-size:14px}
-@media (max-width:640px){header .tag{display:none}.tcols{grid-template-columns:1fr}.tcol+.tcol{border-left:0;border-top:1px solid var(--line)}.tl .del{opacity:1}header button{padding:7px 10px;font-size:14px}.stats{grid-template-columns:1fr 1fr}.hide-sm{display:none}th,td{padding:8px 6px}}
+.tadd{display:flex;gap:8px}.tadd input{padding:7px 10px;font-size:14px;flex:1;min-width:0}.tadd button{flex:none;width:40px;padding:0;font-size:22px;line-height:1}
+@media (max-width:640px){header .tag{display:none}.tcols{grid-template-columns:1fr}.tcol+.tcol{border-left:0;border-top:1px solid var(--line)}.tl .del{opacity:1;width:40px;height:36px}.tadd input{font-size:16px;padding:9px 12px}.tadd button{width:46px}.tl input[type=checkbox]{width:22px;height:22px}header button{padding:7px 10px;font-size:14px}.stats{grid-template-columns:1fr 1fr}.hide-sm{display:none}th,td{padding:8px 6px}}
 </style></head><body><div class="wrap">
 <div class="band"><header><div class="brand"><img src="/icon.svg" alt="" class="logo"><div><h1>Navyše</h1><div class="tag">evidencia nadčasov</div></div></div><div style="display:flex;gap:8px"><button id="csv">Export CSV</button><button id="logout">Odhlásiť</button></div></header>
 <div class="stats">
@@ -353,8 +353,8 @@ tr.week .ws{display:flex;gap:14px;color:var(--muted)}tr.week .ws b{color:var(--t
 <div class="card" id="tasks">
  <div class="th"><button id="tPrev" aria-label="Predchádzajúci deň">‹</button><b id="tDay"></b><button id="tNext" aria-label="Ďalší deň">›</button></div>
  <div class="tcols">
-  <div class="tcol"><h3>Úlohy na deň</h3><ul class="tl" id="tlDay"></ul><form class="tadd" data-scope="day"><input placeholder="Pridať úlohu na deň…" maxlength="300"></form></div>
-  <div class="tcol"><h3>Úlohy na týždeň <span id="tWeek"></span></h3><ul class="tl" id="tlWeek"></ul><form class="tadd" data-scope="week"><input placeholder="Pridať úlohu na týždeň…" maxlength="300"></form></div>
+  <div class="tcol"><h3>Úlohy na deň</h3><ul class="tl" id="tlDay"></ul><form class="tadd" data-scope="day"><input placeholder="Pridať úlohu na deň…" maxlength="300" enterkeyhint="done" autocomplete="off"><button class="primary" type="submit" aria-label="Pridať úlohu">+</button></form></div>
+  <div class="tcol"><h3>Úlohy na týždeň <span id="tWeek"></span></h3><ul class="tl" id="tlWeek"></ul><form class="tadd" data-scope="week"><input placeholder="Pridať úlohu na týždeň…" maxlength="300" enterkeyhint="done" autocomplete="off"><button class="primary" type="submit" aria-label="Pridať úlohu">+</button></form></div>
  </div>
 </div>
 <div class="card">
@@ -513,22 +513,28 @@ function fillList(ul,list,key,scope){
  for(const t of list){
   const li=document.createElement("li");if(t.done)li.className="done";
   const cb=document.createElement("input");cb.type="checkbox";cb.checked=!!t.done;
-  cb.onchange=()=>{const body={done:cb.checked};if(t.period<key)body.period=key; // dokončená prenesená úloha patrí sem
-   Object.assign(t,body,{done:cb.checked?1:0});renderTasks();
-   fetch("/api/tasks/"+t.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})};
+  cb.onchange=async()=>{const body={done:cb.checked};if(t.period<key)body.period=key; // dokončená prenesená úloha patrí sem
+   const prev={done:t.done,period:t.period};Object.assign(t,body,{done:cb.checked?1:0});renderTasks();
+   if(!(await send("/api/tasks/"+t.id,"PATCH",body))){Object.assign(t,prev);renderTasks()}};
   const sp=document.createElement("span");sp.className="tt";sp.textContent=t.title;
   if(t.period<key){const f=document.createElement("span");f.className="from";
    const d=new Date(t.period+"T00:00");f.textContent=scope==="day"?"z "+d.getDate()+". "+(d.getMonth()+1)+".":"z týždňa "+isoWeek(d);sp.append(f)}
   const del=document.createElement("button");del.className="del";del.type="button";del.textContent="×";del.title="Zmazať";
-  del.onclick=()=>{tasks=tasks.filter(x=>x!==t);renderTasks();fetch("/api/tasks/"+t.id,{method:"DELETE"})};
+  del.onclick=async()=>{const before=tasks;tasks=tasks.filter(x=>x!==t);renderTasks();
+   if(!(await send("/api/tasks/"+t.id,"DELETE"))){tasks=before;renderTasks()}};
   li.append(cb,sp,del);ul.append(li);
  }
 }
-document.querySelectorAll(".tadd").forEach(f=>f.onsubmit=async e=>{e.preventDefault();
- const inp=f.querySelector("input"),title=inp.value.trim();if(!title)return;
- const scope=f.dataset.scope,period=scope==="day"?iso(tDate):iso(monday(tDate));inp.value="";
- const r=await fetch("/api/tasks",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({scope,period,title})});
- if(r.ok){tasks.push(await r.json());renderTasks()}else{inp.value=title;alert("Úlohu sa nepodarilo uložiť")}});
+async function send(url,method,body){
+ try{const r=await fetch(url,{method,headers:{"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
+  if(r.status===401){location.reload();return null}
+  if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||("HTTP "+r.status));return r}
+ catch(err){alert("Nepodarilo sa uložiť: "+err.message);return null}}
+document.querySelectorAll(".tadd").forEach(f=>f.addEventListener("submit",async e=>{e.preventDefault();
+ const inp=f.querySelector("input"),btn=f.querySelector("button"),title=inp.value.trim();if(!title){inp.focus();return}
+ const scope=f.dataset.scope,period=scope==="day"?iso(tDate):iso(monday(tDate));
+ btn.disabled=true;const r=await send("/api/tasks","POST",{scope,period,title});btn.disabled=false;
+ if(r){inp.value="";tasks.push(await r.json());renderTasks()}}));
 $("tPrev").onclick=()=>{tDate.setDate(tDate.getDate()-1);renderTasks()};
 $("tNext").onclick=()=>{tDate.setDate(tDate.getDate()+1);renderTasks()};
 

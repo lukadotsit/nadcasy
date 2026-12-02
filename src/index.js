@@ -320,7 +320,8 @@ header button{background:transparent;color:#fff;border-color:#33456b}header butt
 .stats .stat:first-child{background:var(--orange);border-color:var(--orange)}.stats .stat:first-child .k{color:#5a3a00}.stats .stat:first-child .v,.stats .stat:first-child .v.pos,.stats .stat:first-child .v.neg{color:var(--navy)}
 .band+.card{position:relative;box-shadow:0 10px 30px -18px #14213d55}
 tr.today td:first-child{box-shadow:inset 3px 0 0 var(--orange)}
-tr.week td{background:var(--today);border-bottom:2px solid var(--line);padding:9px 10px;font-size:13px}
+tr.week td{background:var(--today);border-top:2px solid var(--orange);border-bottom:0;padding:9px 10px;font-size:13px}
+tr.wgap td{height:22px;padding:0;background:var(--bg);border-bottom:1px solid var(--line)}
 tr.week td>div{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 tr.week .wl{font-weight:600}tr.week small{font-weight:400;color:var(--muted);margin-left:4px}
 tr.week .ws{display:flex;gap:14px;color:var(--muted)}tr.week .ws b{color:var(--text);font-weight:600}tr.week .ws b.pos{color:var(--pos)}tr.week .ws b.neg{color:var(--neg)}
@@ -429,7 +430,7 @@ function render(){
    '<td class="num '+cls(c.ot)+'">'+(e?.start?fmt(c.ot,true):"")+"</td>"+
    '<td class="num">'+(c.comp?fmt(c.comp):"")+"</td>"+
    '<td class="note hide-sm"></td></tr>';
-  if(d.getDay()===0||i===days)html+=weekRow(d);
+  if(d.getDay()===0||i===days){html+=weekRow(d);if(i<days)html+='<tr class="wgap"><td colspan="8"></td></tr>'}
  }
  $("rows").innerHTML=html;
  // poznámky cez textContent (bez HTML injekcie)
@@ -447,7 +448,7 @@ function weekRow(d){
  for(let j=0;j<7;j++){const x=new Date(mon);x.setDate(mon.getDate()+j);const e=entries[iso(x)];if(!e)continue;any=true;const r=calc(e);w+=r.worked||0;o+=r.ot;c+=r.comp}
  const sun=new Date(mon);sun.setDate(mon.getDate()+6);
  const dm=x=>x.getDate()+". "+(x.getMonth()+1)+".";
- return '<tr class="week"><td colspan="8"><div><span class="wl">Týždeň '+isoWeek(mon)+' <small>'+dm(mon)+' – '+dm(sun)+'</small></span>'+
+ return '<tr class="week"><td colspan="8"><div><span class="wl">Súčet týždňa '+isoWeek(mon)+' <small>'+dm(mon)+' – '+dm(sun)+'</small></span>'+
   (any?'<span class="ws"><span>Odprac. <b>'+fmt(w)+'</b></span><span>Nadčas <b class="'+cls(o)+'">'+fmt(o,true)+'</b></span>'+(c?'<span>Čerp. <b>'+fmt(c)+'</b></span>':'')+'</span>':'<span class="ws">bez záznamov</span>')+
   '</div></td></tr>';
 }

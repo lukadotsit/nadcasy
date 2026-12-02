@@ -285,6 +285,10 @@ header button{background:transparent;color:#fff;border-color:#33456b}header butt
 .stats .stat:first-child{background:var(--orange);border-color:var(--orange)}.stats .stat:first-child .k{color:#5a3a00}.stats .stat:first-child .v,.stats .stat:first-child .v.pos,.stats .stat:first-child .v.neg{color:var(--navy)}
 .band+.card{position:relative;box-shadow:0 10px 30px -18px #14213d55}
 tr.today td:first-child{box-shadow:inset 3px 0 0 var(--orange)}
+tr.week td{background:var(--today);border-bottom:2px solid var(--line);padding:9px 10px;font-size:13px}
+tr.week td>div{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+tr.week .wl{font-weight:600}tr.week small{font-weight:400;color:var(--muted);margin-left:4px}
+tr.week .ws{display:flex;gap:14px;color:var(--muted)}tr.week .ws b{color:var(--text);font-weight:600}tr.week .ws b.pos{color:var(--pos)}tr.week .ws b.neg{color:var(--neg)}
 @media (max-width:640px){header .tag{display:none}header button{padding:7px 10px;font-size:14px}.stats{grid-template-columns:1fr 1fr}.hide-sm{display:none}th,td{padding:8px 6px}}
 </style></head><body><div class="wrap">
 <div class="band"><header><div class="brand"><img src="/icon.svg" alt="" class="logo"><div><h1>Navyše</h1><div class="tag">evidencia nadčasov</div></div></div><div style="display:flex;gap:8px"><button id="csv">Export CSV</button><button id="logout">Odhlásiť</button></div></header>
@@ -367,6 +371,7 @@ function render(){
    '<td class="num '+cls(c.ot)+'">'+(e?.start?fmt(c.ot,true):"")+"</td>"+
    '<td class="num">'+(c.comp?fmt(c.comp):"")+"</td>"+
    '<td class="note hide-sm"></td></tr>';
+  if(d.getDay()===0||i===days)html+=weekRow(d);
  }
  $("rows").innerHTML=html;
  // poznámky cez textContent (bez HTML injekcie)
@@ -374,6 +379,19 @@ function render(){
  $("sBal").textContent=fmt(bal,true);$("sBal").className="v "+cls(bal);
  $("sOt").textContent=fmt(ot,true);$("sOt").className="v "+cls(ot);
  $("sComp").textContent=fmt(comp);$("sWork").textContent=fmt(work);
+}
+
+// týždenný súčet (pondelok–nedeľa, aj cez hranicu mesiaca)
+function isoWeek(d){const t=new Date(d.getFullYear(),d.getMonth(),d.getDate()+3-((d.getDay()+6)%7));const y=new Date(t.getFullYear(),0,4);return 1+Math.round(((t-y)/864e5-3+((y.getDay()+6)%7))/7)}
+function weekRow(d){
+ const mon=new Date(d);mon.setDate(d.getDate()-((d.getDay()+6)%7));
+ let w=0,o=0,c=0,any=false;
+ for(let j=0;j<7;j++){const x=new Date(mon);x.setDate(mon.getDate()+j);const e=entries[iso(x)];if(!e)continue;any=true;const r=calc(e);w+=r.worked||0;o+=r.ot;c+=r.comp}
+ const sun=new Date(mon);sun.setDate(mon.getDate()+6);
+ const dm=x=>x.getDate()+". "+(x.getMonth()+1)+".";
+ return '<tr class="week"><td colspan="8"><div><span class="wl">Týždeň '+isoWeek(mon)+' <small>'+dm(mon)+' – '+dm(sun)+'</small></span>'+
+  (any?'<span class="ws"><span>Odprac. <b>'+fmt(w)+'</b></span><span>Nadčas <b class="'+cls(o)+'">'+fmt(o,true)+'</b></span>'+(c?'<span>Čerp. <b>'+fmt(c)+'</b></span>':'')+'</span>':'<span class="ws">bez záznamov</span>')+
+  '</div></td></tr>';
 }
 
 let editing=null;

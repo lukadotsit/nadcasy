@@ -190,13 +190,14 @@ function json(data, status = 200, headers = {}) {
 // ---------- HTML ----------
 
 const BASE_CSS = `
-:root{--bg:#f6f7f9;--card:#fff;--text:#1b1f24;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb;--pos:#15803d;--neg:#b91c1c;--weekend:#f1f2f5;--today:#eef4ff}
-@media (prefers-color-scheme:dark){:root{--bg:#111318;--card:#1a1d24;--text:#e8eaed;--muted:#9aa0a6;--line:#2a2e37;--accent:#60a5fa;--pos:#4ade80;--neg:#f87171;--weekend:#16191f;--today:#1c2638}}
+:root{--navy:#14213d;--navy2:#1d2d50;--navy3:#2a3d66;--orange:#fca311;--bg:#f4f5f8;--card:#fff;--text:#14213d;--muted:#6b7590;--line:#e6e9f0;--accent:#14213d;--pos:#d9860b;--neg:#c2410c;--weekend:#f7f8fa;--today:#fff6e6}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1628;--card:#16233f;--text:#eef1f7;--muted:#8d9bb8;--line:#22304f;--accent:#fca311;--pos:#fca311;--neg:#ff8a6b;--weekend:#121e37;--today:#1d2c4d}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:8px 14px}
-button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary{background:var(--orange);border-color:var(--orange);color:var(--navy);font-weight:600}
+body.auth{background:var(--navy)}body.auth .card{border-color:var(--navy3);box-shadow:0 20px 50px -20px #000a}
 button.danger{color:var(--neg)}
 input,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 .brand{display:flex;align-items:center;gap:10px;margin-bottom:14px}.brand h1{margin:0!important;font-size:20px;line-height:1.2}.logo{width:36px;height:36px;border-radius:9px;flex:none}.tag{font-size:12px;color:var(--muted)}
@@ -212,7 +213,7 @@ const LOGIN_HTML = `<!doctype html><html lang="sk"><head><meta charset="utf-8"><
 <style>${BASE_CSS}
 .box{max-width:340px;margin:18vh auto 0;padding:28px}
 h1{font-size:20px;margin:0 0 16px}.err{color:var(--neg);font-size:14px;min-height:20px;margin-top:8px}
-</style></head><body>
+</style></head><body class="auth">
 <form class="card box" id="f"><div class="brand"><img src="/icon.svg" alt="" class="logo"><h1>Navyše</h1></div>
 <label for="pw">Heslo</label><input id="pw" type="password" autocomplete="current-password" autofocus>
 <div class="err" id="err"></div><button class="primary" style="width:100%">Prihlásiť</button></form>
@@ -231,7 +232,7 @@ const SETUP_HTML = (needCode) => `<!doctype html><html lang="sk"><head><meta cha
 .box{max-width:360px;margin:14vh auto 0;padding:28px}
 h1{font-size:20px;margin:0 0 6px}p{color:var(--muted);font-size:14px;margin:0 0 16px}
 .f{margin-bottom:12px}.err{color:var(--neg);font-size:14px;min-height:20px;margin-bottom:8px}
-</style></head><body>
+</style></head><body class="auth">
 <form class="card box" id="f"><div class="brand"><img src="/icon.svg" alt="" class="logo"><h1>Navyše</h1></div><p>Prvé spustenie — nastav si heslo do appky (aspoň 8 znakov).</p>
 ${needCode ? '<div class="f"><label for="code">Kód na nastavenie</label><input id="code" autocomplete="off"></div>' : ""}
 <div class="f"><label for="pw">Heslo</label><input id="pw" type="password" autocomplete="new-password" autofocus></div>
@@ -275,15 +276,24 @@ dialog h2{font-size:17px;margin:0 0 14px;text-transform:capitalize}
 .actions{display:flex;gap:8px;justify-content:space-between}
 .hide-sm{}
 header button{white-space:nowrap}
+.band{background:var(--navy);box-shadow:0 0 0 100vmax var(--navy);clip-path:inset(-100vmax -100vmax 0 -100vmax);padding-bottom:44px;margin-bottom:-28px}
+.wrap{padding-top:20px}
+header h1{color:#fff}header .tag{color:#9fb0d0}header .logo{box-shadow:0 0 0 1.5px #3a4d78}
+header button{background:transparent;color:#fff;border-color:#33456b}header button:hover{border-color:#5a6f9c}
+.band .stats{margin-bottom:0}
+.stat{background:var(--navy2);border-color:var(--navy3);color:#fff}.stat .k{color:#9fb0d0}.stat .v{color:#fff}.stat .v.pos{color:var(--orange)}.stat .v.neg{color:#ff9b7a}
+.stats .stat:first-child{background:var(--orange);border-color:var(--orange)}.stats .stat:first-child .k{color:#5a3a00}.stats .stat:first-child .v,.stats .stat:first-child .v.pos,.stats .stat:first-child .v.neg{color:var(--navy)}
+.band+.card{position:relative;box-shadow:0 10px 30px -18px #14213d55}
+tr.today td:first-child{box-shadow:inset 3px 0 0 var(--orange)}
 @media (max-width:640px){header .tag{display:none}header button{padding:7px 10px;font-size:14px}.stats{grid-template-columns:1fr 1fr}.hide-sm{display:none}th,td{padding:8px 6px}}
 </style></head><body><div class="wrap">
-<header><div class="brand"><img src="/icon.svg" alt="" class="logo"><div><h1>Navyše</h1><div class="tag">evidencia nadčasov</div></div></div><div style="display:flex;gap:8px"><button id="csv">Export CSV</button><button id="logout">Odhlásiť</button></div></header>
+<div class="band"><header><div class="brand"><img src="/icon.svg" alt="" class="logo"><div><h1>Navyše</h1><div class="tag">evidencia nadčasov</div></div></div><div style="display:flex;gap:8px"><button id="csv">Export CSV</button><button id="logout">Odhlásiť</button></div></header>
 <div class="stats">
  <div class="card stat"><div class="k">Zostatok celkom</div><div class="v" id="sBal">–</div></div>
  <div class="card stat"><div class="k">Nadčasy v mesiaci</div><div class="v" id="sOt">–</div></div>
  <div class="card stat"><div class="k">Čerpanie v mesiaci</div><div class="v" id="sComp">–</div></div>
  <div class="card stat"><div class="k">Odpracované v mesiaci</div><div class="v" id="sWork">–</div></div>
-</div>
+</div></div>
 <div class="card">
  <div class="nav"><button id="prev">‹</button><b id="month"></b><button id="next">›</button></div>
  <table><thead><tr><th>Deň</th><th>Príchod</th><th>Odchod</th><th class="num hide-sm">Prest.</th><th class="num hide-sm">Odprac.</th><th class="num">Nadčas</th><th class="num">Čerp.</th><th class="hide-sm">Poznámka</th></tr></thead>

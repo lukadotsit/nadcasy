@@ -11,7 +11,6 @@ Jednoduchá appka na evidenciu nadčasov po dňoch. Dáta sú na Cloudflare (D1)
 - týždenný súčet (odpracované, nadčas, čerpanie) za každým týždňom v tabuľke
 - **úlohy na deň a na týždeň** – pridať, odškrtnúť, zmazať; nedokončené úlohy z minulých dní/týždňov
   sa automaticky presúvajú do dneška / aktuálneho týždňa
-- export do CSV (otvorí sa v Exceli)
 
 ## Prihlásenie
 

@@ -341,9 +341,9 @@ tr.week .ws{display:flex;gap:14px;color:var(--muted)}tr.week .ws b{color:var(--t
 .tl .del{border:0;background:none;color:var(--muted);padding:0;width:32px;height:28px;margin:-4px -6px -4px 0;font-size:20px;line-height:1;opacity:.5;flex:none;touch-action:manipulation}.tl li:hover .del{opacity:1}
 .tl .empty{color:var(--muted);font-size:13px;border:0}
 .tadd{display:flex;gap:8px}.tadd input{padding:7px 10px;font-size:14px;flex:1;min-width:0}.tadd button{flex:none;width:40px;padding:0;font-size:22px;line-height:1}
-@media (max-width:640px){header .tag{display:none}.tcols{grid-template-columns:1fr}.tcol+.tcol{border-left:0;border-top:1px solid var(--line)}.tl .del{opacity:1;width:40px;height:36px}.tadd input{font-size:16px;padding:9px 12px}.tadd button{width:46px}.tl input[type=checkbox]{width:22px;height:22px}header button{padding:7px 10px;font-size:14px}header button.icon{width:36px;padding:0}header .lg{display:none}header .sm{display:block}header #logout{width:36px;padding:0;display:grid;place-items:center}header .actions{gap:6px!important}.stats{grid-template-columns:1fr 1fr}.hide-sm{display:none}th,td{padding:8px 6px}}
+@media (max-width:640px){header .tag{display:none}.tcols{grid-template-columns:1fr}.tcol+.tcol{border-left:0;border-top:1px solid var(--line)}.tl .del{opacity:1;width:40px;height:36px}.tadd input{font-size:16px;padding:9px 12px}.tadd button{width:46px}.tl input[type=checkbox]{width:22px;height:22px}header button{padding:7px 10px;font-size:14px}header button.icon{width:36px;padding:0}header .actions{gap:6px!important}.stats{grid-template-columns:1fr 1fr}.hide-sm{display:none}th,td{padding:8px 6px}}
 </style></head><body><div class="wrap">
-<div class="band"><header><div class="brand"><img src="/icon.svg" alt="" class="logo"><div><h1>Navyše</h1><div class="tag">evidencia nadčasov</div></div></div><div class="actions" style="display:flex;gap:8px"><button id="refresh" class="icon" aria-label="Obnoviť" title="Obnoviť"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button><button id="csv"><span class="lg">Export </span>CSV</button><button id="logout" aria-label="Odhlásiť" title="Odhlásiť"><span class="lg">Odhlásiť</span><svg class="sm" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5"/><path d="M15 12H4"/></svg></button></div></header>
+<div class="band"><header><div class="brand"><img src="/icon.svg" alt="" class="logo"><div><h1>Navyše</h1><div class="tag">evidencia nadčasov</div></div></div><div class="actions" style="display:flex;gap:8px"><button id="refresh" class="icon" aria-label="Obnoviť" title="Obnoviť"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button><button id="logout" aria-label="Odhlásiť" title="Odhlásiť"><span class="lg">Odhlásiť</span><svg class="sm" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5"/><path d="M15 12H4"/></svg></button></div></header>
 <div class="stats">
  <div class="card stat"><div class="k">Zostatok celkom</div><div class="v" id="sBal">–</div></div>
  <div class="card stat"><div class="k">Nadčasy v mesiaci</div><div class="v" id="sOt">–</div></div>
@@ -485,12 +485,6 @@ $("prev").onclick=()=>{cur.setMonth(cur.getMonth()-1);render()};
 $("next").onclick=()=>{cur.setMonth(cur.getMonth()+1);render()};
 $("refresh").onclick=()=>{$("refresh").classList.add("spin");location.reload()};
 $("logout").onclick=async()=>{await fetch("/api/logout",{method:"POST"});location.reload()};
-$("csv").onclick=()=>{
- const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
- let out="Dátum;Príchod;Odchod;Prestávka (min);Norma (h);Odpracované (h);Nadčas (h);Čerpanie (h);Poznámka\\n";
- for(const k of Object.keys(entries).sort()){const e=entries[k],c=calc(e),h=m=>m==null?"":(m/60).toFixed(2).replace(".",",");
-  out+=[k,e.start||"",e.end||"",e.break_min,h(e.norm_min),h(c.worked),e.start?h(c.ot):"",h(c.comp),q(e.note)].join(";")+"\\n"}
- const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\\ufeff"+out],{type:"text/csv"}));a.download="navyse-nadcasy.csv";a.click()};
 // ---------- Úlohy ----------
 let tasks=[], tDate=new Date(); tDate.setHours(0,0,0,0);
 const monday=d=>{const m=new Date(d);m.setDate(d.getDate()-((d.getDay()+6)%7));return m};

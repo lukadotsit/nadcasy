@@ -293,7 +293,9 @@ dialog h2{font-size:17px;margin:0 0 14px;text-transform:capitalize}
 
 <script>
 const DEFAULT_NORM=${Number(env.DEFAULT_NORM_MIN) || 480};
-const DEFAULT_BREAK=30;
+const DEFAULT_BREAK=${Number(env.DEFAULT_BREAK_MIN) || 0};
+const DEFAULT_START=${JSON.stringify(/^\d\d:\d\d$/.test(env.DEFAULT_START || "") ? env.DEFAULT_START : "")};
+const DEFAULT_END=${JSON.stringify(/^\d\d:\d\d$/.test(env.DEFAULT_END || "") ? env.DEFAULT_END : "")};
 let entries={}, cur=new Date(); cur.setDate(1);
 const $=id=>document.getElementById(id);
 const pad=n=>String(n).padStart(2,"0");
@@ -354,12 +356,14 @@ let editing=null;
 function open(k){
  editing=k;const d=new Date(k+"T00:00"),e=entries[k];
  $("dTitle").textContent=d.toLocaleDateString("sk-SK",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
- $("fStart").value=e?.start||"";$("fEnd").value=e?.end||"";
+ // nový pracovný deň: predvyplní bežnú pracovnú dobu (nadčas 0:00), stačí upraviť odchod
+ const pre=!e&&!isOff(d);
+ $("fStart").value=e?(e.start||""):(pre?DEFAULT_START:"");$("fEnd").value=e?(e.end||""):(pre?DEFAULT_END:"");
  $("fBreak").value=e?e.break_min:(isOff(d)?0:DEFAULT_BREAK);
  $("fNorm").value=((e?e.norm_min:defNorm(d))/60);
  $("fComp").value=e?.comp_min?e.comp_min/60:"";
  $("fNote").value=e?.note||"";$("fDel").style.visibility=e?"visible":"hidden";
- updCalc();$("dlg").showModal();if(!e)$("fStart").focus();
+ updCalc();$("dlg").showModal();if(!e)$(pre&&DEFAULT_END?"fEnd":"fStart").focus();
 }
 function formData(){return{start:$("fStart").value,end:$("fEnd").value,break_min:+$("fBreak").value||0,
  norm_min:Math.round((+$("fNorm").value||0)*60),comp_min:Math.round((+$("fComp").value||0)*60),note:$("fNote").value.trim()}}

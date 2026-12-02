@@ -45,4 +45,4 @@ npm run deploy
 
 Appka dostane adresu `https://nadcasy.<subdoména-účtu>.workers.dev`.
 
-Predvolenú normu zmeníš vo `wrangler.jsonc` → `vars.DEFAULT_NORM_MIN` (v minútach).
+Pracovnú dobu zmeníš vo `wrangler.jsonc` → `vars`: `DEFAULT_NORM_MIN` (norma v minútach), `DEFAULT_BREAK_MIN` (prestávka), `DEFAULT_START` a `DEFAULT_END` (predvyplnený príchod a odchod pri novom pracovnom dni).

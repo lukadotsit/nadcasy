@@ -9,6 +9,6 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "nadcasy", "database_id": "ca615a14-0d97-481d-b17b-af77b27e3990" }
   ],
-  "vars": { "DEFAULT_NORM_MIN": "510" },
+  "vars": { "DEFAULT_NORM_MIN": "510", "DEFAULT_BREAK_MIN": "0", "DEFAULT_START": "07:00", "DEFAULT_END": "15:30" },
   "observability": { "enabled": true }
 }

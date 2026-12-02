@@ -14,6 +14,12 @@ const SCHEMA = [
     comp_min INTEGER NOT NULL DEFAULT 0, note TEXT,
     updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL CHECK (scope IN ('day','week')), -- denná / týždenná úloha
+    period TEXT NOT NULL,                                -- deň (YYYY-MM-DD) alebo pondelok týždňa
+    title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
 ];
 let schemaReady = false;
 async function ensureSchema(env) {
@@ -97,6 +103,35 @@ async function api(req, env, path) {
          ON CONFLICT(date) DO UPDATE SET start=excluded.start, end=excluded.end, break_min=excluded.break_min,
            norm_min=excluded.norm_min, comp_min=excluded.comp_min, note=excluded.note, updated_at=excluded.updated_at`
       ).bind(...row).run();
+      return json({ ok: true });
+    }
+  }
+  if (path === "/api/tasks" && req.method === "GET") {
+    const { results } = await env.DB.prepare("SELECT id, scope, period, title, done FROM tasks ORDER BY period, id").all();
+    return json(results);
+  }
+  if (path === "/api/tasks" && req.method === "POST") {
+    let b;
+    try { b = await req.json(); } catch { return json({ error: "Neplatné dáta" }, 400); }
+    const title = String(b.title || "").trim().slice(0, 300);
+    if (!title || !["day", "week"].includes(b.scope) || !DATE_RE.test(b.period || "")) return json({ error: "Neplatná úloha" }, 400);
+    const r = await env.DB.prepare("INSERT INTO tasks (scope, period, title) VALUES (?, ?, ?) RETURNING id")
+      .bind(b.scope, b.period, title).first();
+    return json({ id: r.id, scope: b.scope, period: b.period, title, done: 0 });
+  }
+  const t = path.match(/^\/api\/tasks\/(\d+)$/);
+  if (t) {
+    const id = Number(t[1]);
+    if (req.method === "DELETE") {
+      await env.DB.prepare("DELETE FROM tasks WHERE id = ?").bind(id).run();
+      return json({ ok: true });
+    }
+    if (req.method === "PATCH") {
+      let b;
+      try { b = await req.json(); } catch { return json({ error: "Neplatné dáta" }, 400); }
+      if (b.period !== undefined && !DATE_RE.test(b.period)) return json({ error: "Neplatný dátum" }, 400);
+      await env.DB.prepare("UPDATE tasks SET done = COALESCE(?, done), period = COALESCE(?, period) WHERE id = ?")
+        .bind(b.done === undefined ? null : (b.done ? 1 : 0), b.period ?? null, id).run();
       return json({ ok: true });
     }
   }
@@ -289,7 +324,23 @@ tr.week td{background:var(--today);border-bottom:2px solid var(--line);padding:9
 tr.week td>div{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 tr.week .wl{font-weight:600}tr.week small{font-weight:400;color:var(--muted);margin-left:4px}
 tr.week .ws{display:flex;gap:14px;color:var(--muted)}tr.week .ws b{color:var(--text);font-weight:600}tr.week .ws b.pos{color:var(--pos)}tr.week .ws b.neg{color:var(--neg)}
-@media (max-width:640px){header .tag{display:none}header button{padding:7px 10px;font-size:14px}.stats{grid-template-columns:1fr 1fr}.hide-sm{display:none}th,td{padding:8px 6px}}
+#tasks{margin-bottom:16px;padding:0}
+#tasks .th{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid var(--line)}
+#tasks .th b{font-size:16px}#tasks .th button{padding:6px 12px}
+.tcols{display:grid;grid-template-columns:1fr 1fr}
+.tcol{padding:12px 14px 14px}.tcol+.tcol{border-left:1px solid var(--line)}
+.tcol h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px;font-weight:600;display:flex;justify-content:space-between}
+.tcol h3 span{text-transform:none;letter-spacing:0;font-weight:400}
+.tl{list-style:none;margin:0 0 8px;padding:0}
+.tl li{display:flex;align-items:flex-start;gap:9px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.tl li:last-child{border-bottom:0}
+.tl input[type=checkbox]{width:18px;height:18px;margin:2px 0 0;flex:none;accent-color:var(--orange);cursor:pointer}
+.tl .tt{flex:1;word-break:break-word}.tl li.done .tt{text-decoration:line-through;color:var(--muted)}
+.tl .from{font-size:11px;color:var(--pos);background:var(--today);border-radius:6px;padding:1px 6px;margin-left:6px;white-space:nowrap}
+.tl .del{border:0;background:none;color:var(--muted);padding:0 4px;font-size:18px;line-height:1;opacity:.5}.tl li:hover .del{opacity:1}
+.tl .empty{color:var(--muted);font-size:13px;border:0}
+.tadd{display:flex}.tadd input{padding:7px 10px;font-size:14px}
+@media (max-width:640px){header .tag{display:none}.tcols{grid-template-columns:1fr}.tcol+.tcol{border-left:0;border-top:1px solid var(--line)}.tl .del{opacity:1}header button{padding:7px 10px;font-size:14px}.stats{grid-template-columns:1fr 1fr}.hide-sm{display:none}th,td{padding:8px 6px}}
 </style></head><body><div class="wrap">
 <div class="band"><header><div class="brand"><img src="/icon.svg" alt="" class="logo"><div><h1>Navyše</h1><div class="tag">evidencia nadčasov</div></div></div><div style="display:flex;gap:8px"><button id="csv">Export CSV</button><button id="logout">Odhlásiť</button></div></header>
 <div class="stats">
@@ -298,6 +349,13 @@ tr.week .ws{display:flex;gap:14px;color:var(--muted)}tr.week .ws b{color:var(--t
  <div class="card stat"><div class="k">Čerpanie v mesiaci</div><div class="v" id="sComp">–</div></div>
  <div class="card stat"><div class="k">Odpracované v mesiaci</div><div class="v" id="sWork">–</div></div>
 </div></div>
+<div class="card" id="tasks">
+ <div class="th"><button id="tPrev" aria-label="Predchádzajúci deň">‹</button><b id="tDay"></b><button id="tNext" aria-label="Ďalší deň">›</button></div>
+ <div class="tcols">
+  <div class="tcol"><h3>Úlohy na deň</h3><ul class="tl" id="tlDay"></ul><form class="tadd" data-scope="day"><input placeholder="Pridať úlohu na deň…" maxlength="300"></form></div>
+  <div class="tcol"><h3>Úlohy na týždeň <span id="tWeek"></span></h3><ul class="tl" id="tlWeek"></ul><form class="tadd" data-scope="week"><input placeholder="Pridať úlohu na týždeň…" maxlength="300"></form></div>
+ </div>
+</div>
 <div class="card">
  <div class="nav"><button id="prev">‹</button><b id="month"></b><button id="next">›</button></div>
  <table><thead><tr><th>Deň</th><th>Príchod</th><th>Odchod</th><th class="num hide-sm">Prest.</th><th class="num hide-sm">Odprac.</th><th class="num">Nadčas</th><th class="num">Čerp.</th><th class="hide-sm">Poznámka</th></tr></thead>
@@ -431,5 +489,47 @@ $("csv").onclick=()=>{
  for(const k of Object.keys(entries).sort()){const e=entries[k],c=calc(e),h=m=>m==null?"":(m/60).toFixed(2).replace(".",",");
   out+=[k,e.start||"",e.end||"",e.break_min,h(e.norm_min),h(c.worked),e.start?h(c.ot):"",h(c.comp),q(e.note)].join(";")+"\\n"}
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\\ufeff"+out],{type:"text/csv"}));a.download="navyse-nadcasy.csv";a.click()};
-load();
+// ---------- Úlohy ----------
+let tasks=[], tDate=new Date(); tDate.setHours(0,0,0,0);
+const monday=d=>{const m=new Date(d);m.setDate(d.getDate()-((d.getDay()+6)%7));return m};
+async function loadTasks(){const r=await fetch("/api/tasks");if(r.ok){tasks=await r.json();renderTasks()}}
+function renderTasks(){
+ const today=new Date();today.setHours(0,0,0,0);
+ const dKey=iso(tDate), wKey=iso(monday(tDate)), isToday=dKey===iso(today), isThisWeek=wKey===iso(monday(today));
+ const lbl=tDate.toLocaleDateString("sk-SK",{weekday:"long",day:"numeric",month:"numeric"});
+ $("tDay").textContent=(isToday?"Dnes, ":"")+lbl;
+ const sun=new Date(monday(tDate));sun.setDate(sun.getDate()+6);
+ $("tWeek").textContent="týždeň "+isoWeek(tDate)+" · "+monday(tDate).getDate()+". "+(monday(tDate).getMonth()+1)+". – "+sun.getDate()+". "+(sun.getMonth()+1)+".";
+ // nedokončené z minulosti sa presúvajú do dneška / aktuálneho týždňa
+ const pick=(scope,key,carry)=>tasks.filter(t=>t.scope===scope&&(t.period===key||(carry&&!t.done&&t.period<key)))
+   .sort((a,b)=>a.done-b.done||a.period.localeCompare(b.period)||a.id-b.id);
+ fillList($("tlDay"),pick("day",dKey,isToday),dKey,"day");
+ fillList($("tlWeek"),pick("week",wKey,isThisWeek),wKey,"week");
+}
+function fillList(ul,list,key,scope){
+ ul.replaceChildren();
+ if(!list.length){const li=document.createElement("li");li.className="empty";li.textContent="Žiadne úlohy";ul.append(li);return}
+ for(const t of list){
+  const li=document.createElement("li");if(t.done)li.className="done";
+  const cb=document.createElement("input");cb.type="checkbox";cb.checked=!!t.done;
+  cb.onchange=()=>{const body={done:cb.checked};if(t.period<key)body.period=key; // dokončená prenesená úloha patrí sem
+   Object.assign(t,body,{done:cb.checked?1:0});renderTasks();
+   fetch("/api/tasks/"+t.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})};
+  const sp=document.createElement("span");sp.className="tt";sp.textContent=t.title;
+  if(t.period<key){const f=document.createElement("span");f.className="from";
+   const d=new Date(t.period+"T00:00");f.textContent=scope==="day"?"z "+d.getDate()+". "+(d.getMonth()+1)+".":"z týždňa "+isoWeek(d);sp.append(f)}
+  const del=document.createElement("button");del.className="del";del.type="button";del.textContent="×";del.title="Zmazať";
+  del.onclick=()=>{tasks=tasks.filter(x=>x!==t);renderTasks();fetch("/api/tasks/"+t.id,{method:"DELETE"})};
+  li.append(cb,sp,del);ul.append(li);
+ }
+}
+document.querySelectorAll(".tadd").forEach(f=>f.onsubmit=async e=>{e.preventDefault();
+ const inp=f.querySelector("input"),title=inp.value.trim();if(!title)return;
+ const scope=f.dataset.scope,period=scope==="day"?iso(tDate):iso(monday(tDate));inp.value="";
+ const r=await fetch("/api/tasks",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({scope,period,title})});
+ if(r.ok){tasks.push(await r.json());renderTasks()}else{inp.value=title;alert("Úlohu sa nepodarilo uložiť")}});
+$("tPrev").onclick=()=>{tDate.setDate(tDate.getDate()-1);renderTasks()};
+$("tNext").onclick=()=>{tDate.setDate(tDate.getDate()+1);renderTasks()};
+
+load();loadTasks();
 </script></body></html>`;

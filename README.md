@@ -10,7 +10,14 @@ Jednoduchá appka na evidenciu nadčasov po dňoch. Dáta sú na Cloudflare (D1)
 - súhrn za mesiac: nadčasy, čerpanie, odpracované
 - týždenný súčet (odpracované, nadčas, čerpanie) za každým týždňom v tabuľke
 - **úlohy na deň a na týždeň** – pridať, odškrtnúť, zmazať; nedokončené úlohy z minulých dní/týždňov
-  sa automaticky presúvajú do dneška / aktuálneho týždňa
+  sa zobrazia v sekcii **Nesplnené úlohy** (odškrtnúť, presunúť na dnes / tento týždeň, zmazať)
+
+## Push upozornenia
+
+Zvonček v hlavičke → zapnúť na danom zariadení (na iPhone len v appke pridanej na plochu, iOS 16.4+).
+Ráno (predvolene 7:00) príde zhrnutie dnešných, nesplnených a týždenných úloh, popoludní (predvolene 15:00)
+pripomienka neodškrtnutých dnešných úloh; predvolene len v pracovné dni. Posiela ich hodinový cron
+(`triggers.crons` vo `wrangler.jsonc`, `src/push.js` – Web Push s VAPID kľúčmi, ktoré sa vytvoria samé a uložia v D1).
 
 ## Prihlásenie
 

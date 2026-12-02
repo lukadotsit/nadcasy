@@ -2,6 +2,8 @@
 // Heslo si nastavíš pri prvom otvorení appky (uloží sa ako hash v D1). Tabuľky sa vytvoria samé.
 // Voliteľne: premenná SETUP_CODE — prvé nastavenie hesla pôjde len s týmto kódom.
 
+import { PUSH_SCHEMA, handlePushApi, runSchedule } from "./push.js";
+
 const COOKIE = "nadcasy_s";
 const SESSION_DAYS = 90;
 const PBKDF2_ITER = 100000; // maximum, ktoré Workers dovolia
@@ -24,7 +26,7 @@ const SCHEMA = [
 let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady) return;
-  await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));
+  await env.DB.batch([...SCHEMA, ...PUSH_SCHEMA].map((s) => env.DB.prepare(s)));
   schemaReady = true;
 }
 const getSetting = async (env, k) =>
@@ -35,6 +37,13 @@ const setSetting = (env, k, v) =>
 const HTML_HEADERS = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" };
 
 export default {
+  // každú hodinu: ranné zhrnutie a popoludňajšia pripomienka úloh
+  async scheduled(event, env, ctx) {
+    await ensureSchema(env);
+    if (!(await getSetting(env, "pw_hash"))) return;
+    ctx.waitUntil(runSchedule(env));
+  },
+
   async fetch(req, env) {
     const url = new URL(req.url);
     const path = url.pathname;
@@ -67,6 +76,10 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 async function api(req, env, path) {
+  if (path.startsWith("/api/push/")) {
+    const r = await handlePushApi(env, req, path, json);
+    if (r) return r;
+  }
   if (path === "/api/entries" && req.method === "GET") {
     const { results } = await env.DB.prepare(
       "SELECT date, start, end, break_min, norm_min, comp_min, note FROM entries ORDER BY date"
@@ -310,7 +323,12 @@ dialog h2{font-size:17px;margin:0 0 14px;text-transform:capitalize}
 .calc{font-size:14px;color:var(--muted);margin:4px 0 14px}
 .actions{display:flex;gap:8px;justify-content:space-between}
 .hide-sm{}
-header button{white-space:nowrap}header .sm{display:none}header button.icon{display:grid;place-items:center;padding:0;width:40px}header button.icon.spin svg{animation:spin .7s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+header button{white-space:nowrap}header #bell{position:relative}header #bell .dot{position:absolute;top:6px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--orange);box-shadow:0 0 0 2px var(--navy)}
+#pdlg h2{text-transform:none}button:disabled{opacity:.45;cursor:default}
+#pdlg p{margin:0 0 12px;font-size:14px;color:var(--muted)}#pdlg .state{color:var(--text);font-weight:600}#pdlg .hint{background:var(--today);color:var(--text);border-radius:8px;padding:10px 12px;font-size:14px}
+#pdlg select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
+#pdlg .chk{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--text);margin:0 0 14px}#pdlg .chk input{width:18px;height:18px;margin:0;accent-color:var(--orange)}
+#pdlg .actions{flex-wrap:wrap}header .sm{display:none}header button.icon{display:grid;place-items:center;padding:0;width:40px}header button.icon.spin svg{animation:spin .7s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 .band{background:var(--navy);box-shadow:0 0 0 100vmax var(--navy);clip-path:inset(-100vmax -100vmax 0 -100vmax);padding-bottom:44px;margin-bottom:-28px}
 .wrap{padding-top:20px}
 header h1{color:#fff}header .tag{color:#9fb0d0}header .logo{box-shadow:0 0 0 1.5px #3a4d78}
@@ -348,7 +366,7 @@ tr.week .ws{display:flex;gap:14px;color:var(--muted)}tr.week .ws b{color:var(--t
 .tadd{display:flex;gap:8px}.tadd input{padding:7px 10px;font-size:14px;flex:1;min-width:0}.tadd button{flex:none;width:40px;padding:0;font-size:22px;line-height:1}
 @media (max-width:640px){header .tag{display:none}.tcols{grid-template-columns:1fr}.tcol+.tcol{border-left:0;border-top:1px solid var(--line)}.tl .del{opacity:1;width:40px;height:36px}.tadd input{font-size:16px;padding:9px 12px}.tadd button{width:46px}.tl input[type=checkbox]{width:22px;height:22px}header button{padding:7px 10px;font-size:14px}header button.icon{width:36px;padding:0}header .actions{gap:6px!important}.stats{grid-template-columns:1fr 1fr}.hide-sm{display:none}th,td{padding:8px 6px}}
 </style></head><body><div class="wrap">
-<div class="band"><header><div class="brand"><img src="/icon.svg" alt="" class="logo"><div><h1>Navyše</h1><div class="tag">evidencia nadčasov</div></div></div><div class="actions" style="display:flex;gap:8px"><button id="refresh" class="icon" aria-label="Obnoviť" title="Obnoviť"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button><button id="logout" aria-label="Odhlásiť" title="Odhlásiť"><span class="lg">Odhlásiť</span><svg class="sm" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5"/><path d="M15 12H4"/></svg></button></div></header>
+<div class="band"><header><div class="brand"><img src="/icon.svg" alt="" class="logo"><div><h1>Navyše</h1><div class="tag">evidencia nadčasov</div></div></div><div class="actions" style="display:flex;gap:8px"><button id="bell" class="icon" aria-label="Upozornenia" title="Upozornenia"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><i class="dot" hidden></i></button><button id="refresh" class="icon" aria-label="Obnoviť" title="Obnoviť"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button><button id="logout" aria-label="Odhlásiť" title="Odhlásiť"><span class="lg">Odhlásiť</span><svg class="sm" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5"/><path d="M15 12H4"/></svg></button></div></header>
 <div class="stats">
  <div class="card stat"><div class="k">Zostatok celkom</div><div class="v" id="sBal">–</div></div>
  <div class="card stat"><div class="k">Nadčasy v mesiaci</div><div class="v" id="sOt">–</div></div>
@@ -382,6 +400,24 @@ tr.week .ws{display:flex;gap:14px;color:var(--muted)}tr.week .ws b{color:var(--t
  <div class="calc" id="fCalc"></div>
  <div class="actions"><button type="button" class="danger" id="fDel">Zmazať</button>
   <div style="display:flex;gap:8px"><button type="button" id="fCancel">Zrušiť</button><button class="primary" id="fSave">Uložiť</button></div></div>
+</form></dialog>
+
+<dialog id="pdlg"><form method="dialog" id="pform">
+ <h2>Upozornenia na úlohy</h2>
+ <p id="pState" class="state"></p>
+ <p id="pHint" class="hint" hidden></p>
+ <div id="pPrefs">
+  <div class="grid">
+   <div><label for="pHour">Ranné zhrnutie</label><select id="pHour"></select></div>
+   <div><label for="pPm">Nedokončené úlohy</label><select id="pPm"></select></div>
+  </div>
+  <label class="chk"><input type="checkbox" id="pWork" checked> Len v pracovné dni (po – pi)</label>
+ </div>
+ <p>Ráno príde, čo máš dnes, nesplnené úlohy a úlohy na týždeň. Popoludní pripomenutie dnešných úloh, ktoré ešte nie sú odškrtnuté. Nastavenie platí pre toto zariadenie.</p>
+ <div class="actions">
+  <div style="display:flex;gap:8px"><button type="button" id="pOff" class="danger">Vypnúť</button><button type="button" id="pTest">Skúšobné</button></div>
+  <div style="display:flex;gap:8px"><button type="button" id="pClose">Zavrieť</button><button type="button" class="primary" id="pOn">Zapnúť</button></div>
+ </div>
 </form></dialog>
 
 <script>
@@ -553,6 +589,62 @@ document.querySelectorAll(".tadd").forEach(f=>f.addEventListener("submit",async 
  if(r){inp.value="";tasks.push(await r.json());renderTasks()}}));
 $("tPrev").onclick=()=>{tDate.setDate(tDate.getDate()-1);renderTasks()};
 $("tNext").onclick=()=>{tDate.setDate(tDate.getDate()+1);renderTasks()};
+
+// ---------- Push upozornenia ----------
+const pushOK="serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
+const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+const standalone=matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+let swReg=null, pSub=null;
+for(let h=4;h<=12;h++)$("pHour").add(new Option(pad(h)+":00",h));
+$("pPm").add(new Option("Vypnuté",0));for(let h=12;h<=22;h++)$("pPm").add(new Option(pad(h)+":00",h));
+$("pHour").value=7;$("pPm").value=15;
+if(pushOK)navigator.serviceWorker.register("/sw.js").then(async r=>{swReg=r;pSub=await r.pushManager.getSubscription();$("bell").querySelector(".dot").hidden=!pSub}).catch(()=>{});
+const post=(u,b)=>fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
+function pUI(msg){
+ const on=!!pSub, denied=pushOK&&Notification.permission==="denied";
+ let hint="";
+ if(!pushOK&&isIOS&&!standalone)hint="Na iPhone fungujú upozornenia len v appke pridanej na plochu: v Safari ťukni na Zdieľať → Pridať na plochu, otvor Navyše z plochy a zapni ich tam.";
+ else if(!pushOK)hint="Tento prehliadač upozornenia nepodporuje.";
+ else if(denied)hint="Upozornenia sú pre Navyše zablokované. Povoľ ich v nastaveniach telefónu (Nastavenia → Upozornenia → Navyše) alebo prehliadača.";
+ $("pHint").hidden=!hint;$("pHint").textContent=hint;
+ $("pState").textContent=msg||(on?"✓ Upozornenia sú na tomto zariadení zapnuté.":"Upozornenia sú vypnuté.");
+ $("pPrefs").hidden=!pushOK;
+ $("pOn").textContent=on?"Uložiť":"Zapnúť";$("pOn").disabled=denied;$("pOn").hidden=!pushOK;
+ $("pOff").hidden=!on;$("pTest").hidden=!on;
+ $("bell").querySelector(".dot").hidden=!on;
+}
+$("bell").onclick=async()=>{pUI();$("pdlg").showModal();
+ if(pSub){const r=await post("/api/push/get",{endpoint:pSub.endpoint});const v=r.ok?await r.json():null;
+  if(v){$("pHour").value=v.hour;$("pPm").value=v.pm_hour;$("pWork").checked=!!v.workdays}}};
+$("pClose").onclick=()=>$("pdlg").close();
+async function saveSub(){
+ const r=await post("/api/push/subscribe",{subscription:pSub.toJSON(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone,
+  hour:+$("pHour").value,pm_hour:+$("pPm").value,workdays:$("pWork").checked});
+ if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||"HTTP "+r.status);
+}
+$("pOn").onclick=async()=>{
+ try{
+  if(!pSub){
+   const perm=await Notification.requestPermission(); // musí byť hneď po ťuknutí (iPhone)
+   if(perm!=="granted"){pUI("Upozornenia neboli povolené.");return}
+   pUI("Zapínam…");
+   const reg=swReg||await navigator.serviceWorker.register("/sw.js");await navigator.serviceWorker.ready;
+   const {key}=await (await fetch("/api/push/key")).json();
+   const bytes=Uint8Array.from(atob(key.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-key.length%4)%4)),c=>c.charCodeAt(0));
+   pSub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
+  }
+  await saveSub();pUI("✓ Uložené. Upozornenia sú na tomto zariadení zapnuté.");
+ }catch(e){pUI("Nepodarilo sa zapnúť: "+e.message)}
+};
+$("pOff").onclick=async()=>{
+ try{const ep=pSub.endpoint;await pSub.unsubscribe().catch(()=>{});pSub=null;await post("/api/push/unsubscribe",{endpoint:ep});pUI()}
+ catch(e){pUI("Nepodarilo sa vypnúť: "+e.message)}
+};
+$("pTest").onclick=async()=>{
+ pUI("Posielam skúšobné upozornenie…");
+ const r=await post("/api/push/test",{endpoint:pSub.endpoint});
+ pUI(r.ok?"✓ Odoslané – o pár sekúnd by malo prísť.":"Nepodarilo sa: "+((await r.json().catch(()=>({}))).error||r.status));
+};
 
 load();loadTasks();
 </script></body></html>`;

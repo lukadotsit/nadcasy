@@ -5,7 +5,7 @@ Jednoduchá appka na evidenciu nadčasov po dňoch. Dáta sú na Cloudflare (D1)
 ## Čo appka robí
 
 - kalendár po mesiacoch; klik na deň → príchod, odchod, prestávka → appka vypočíta nadčas oproti norme dňa
-- norma 8 h, víkendy a slovenské sviatky 0 h (normu dňa vieš prepísať)
+- norma 8,5 h, víkendy a slovenské sviatky 0 h (normu dňa vieš prepísať)
 - **čerpanie** nadčasov (náhradné voľno) a **zostatok** celkom
 - súhrn za mesiac: nadčasy, čerpanie, odpracované
 - export do CSV (otvorí sa v Exceli)

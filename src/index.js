@@ -337,7 +337,12 @@ tr.week .ws{display:flex;gap:14px;color:var(--muted)}tr.week .ws b{color:var(--t
 .tl li:last-child{border-bottom:0}
 .tl input[type=checkbox]{width:18px;height:18px;margin:0;flex:none;accent-color:var(--orange);cursor:pointer}
 .tl .tt{flex:1;word-break:break-word}.tl li.done .tt{text-decoration:line-through;color:var(--muted)}
-.tl .from{font-size:11px;color:var(--pos);background:var(--today);border-radius:6px;padding:1px 6px;margin-left:6px;white-space:nowrap}
+.tl .from{display:block;font-size:12px;color:var(--neg);margin-top:1px}
+.overdue{margin:12px 14px 0;border:1.5px solid var(--neg);border-radius:10px;padding:10px 12px 4px;background:color-mix(in srgb,var(--neg) 7%,var(--card))}
+.overdue h3{margin:0 0 4px;font-size:13px;font-weight:700;color:var(--neg);text-transform:uppercase;letter-spacing:.05em}
+.overdue h3 span{display:inline-grid;place-items:center;min-width:22px;height:20px;padding:0 6px;border-radius:10px;background:var(--neg);color:#fff;font-size:12px;letter-spacing:0;margin-left:4px}
+.overdue .tl li{border-bottom-color:color-mix(in srgb,var(--neg) 25%,transparent)}
+.tl .move{flex:none;font-size:12px;padding:4px 9px;border-radius:7px;white-space:nowrap}
 .tl .del{border:0;background:none;color:var(--muted);padding:0;width:32px;height:28px;margin:-4px -6px -4px 0;font-size:20px;line-height:1;opacity:.5;flex:none;touch-action:manipulation}.tl li:hover .del{opacity:1}
 .tl .empty{color:var(--muted);font-size:13px;border:0}
 .tadd{display:flex;gap:8px}.tadd input{padding:7px 10px;font-size:14px;flex:1;min-width:0}.tadd button{flex:none;width:40px;padding:0;font-size:22px;line-height:1}
@@ -352,6 +357,7 @@ tr.week .ws{display:flex;gap:14px;color:var(--muted)}tr.week .ws b{color:var(--t
 </div></div>
 <div class="card" id="tasks">
  <div class="th"><button id="tPrev" aria-label="Predchádzajúci deň">‹</button><b id="tDay"></b><button id="tNext" aria-label="Ďalší deň">›</button></div>
+ <div class="overdue" id="overdue" hidden><h3>⚠ Nesplnené úlohy <span id="odCount"></span></h3><ul class="tl" id="tlOver"></ul></div>
  <div class="tcols">
   <div class="tcol"><h3>Úlohy na deň</h3><ul class="tl" id="tlDay"></ul><form class="tadd" data-scope="day"><input placeholder="Pridať úlohu na deň…" maxlength="300" enterkeyhint="done" autocomplete="off"><button class="primary" type="submit" aria-label="Pridať úlohu">+</button></form></div>
   <div class="tcol"><h3>Úlohy na týždeň <span id="tWeek"></span></h3><ul class="tl" id="tlWeek"></ul><form class="tadd" data-scope="week"><input placeholder="Pridať úlohu na týždeň…" maxlength="300" enterkeyhint="done" autocomplete="off"><button class="primary" type="submit" aria-label="Pridať úlohu">+</button></form></div>
@@ -496,28 +502,43 @@ function renderTasks(){
  $("tDay").textContent=(isToday?"Dnes, ":"")+lbl;
  const sun=new Date(monday(tDate));sun.setDate(sun.getDate()+6);
  $("tWeek").textContent="týždeň "+isoWeek(tDate)+" · "+monday(tDate).getDate()+". "+(monday(tDate).getMonth()+1)+". – "+sun.getDate()+". "+(sun.getMonth()+1)+".";
- // nedokončené z minulosti sa presúvajú do dneška / aktuálneho týždňa
- const pick=(scope,key,carry)=>tasks.filter(t=>t.scope===scope&&(t.period===key||(carry&&!t.done&&t.period<key)))
-   .sort((a,b)=>a.done-b.done||a.period.localeCompare(b.period)||a.id-b.id);
- fillList($("tlDay"),pick("day",dKey,isToday),dKey,"day");
- fillList($("tlWeek"),pick("week",wKey,isThisWeek),wKey,"week");
+ const pick=(scope,key)=>tasks.filter(t=>t.scope===scope&&t.period===key)
+   .sort((a,b)=>a.done-b.done||a.id-b.id);
+ fillList($("tlDay"),pick("day",dKey));
+ fillList($("tlWeek"),pick("week",wKey));
+ // nesplnené: neodškrtnuté úlohy z minulých dní a minulých týždňov (vždy voči dnešku)
+ const todayKey=iso(today), weekKey=iso(monday(today));
+ const over=tasks.filter(t=>!t.done&&(t.scope==="day"?t.period<todayKey:t.period<weekKey))
+   .sort((a,b)=>a.period.localeCompare(b.period)||a.id-b.id);
+ $("overdue").hidden=!over.length;$("odCount").textContent=over.length;
+ fillList($("tlOver"),over,{overdue:true,todayKey,weekKey,today});
+ document.title=(over.length?"("+over.length+") ":"")+"Navyše";
+ try{over.length?navigator.setAppBadge?.(over.length):navigator.clearAppBadge?.()}catch{}
 }
-function fillList(ul,list,key,scope){
+function fillList(ul,list,o={}){
  ul.replaceChildren();
  if(!list.length){const li=document.createElement("li");li.className="empty";li.textContent="Žiadne úlohy";ul.append(li);return}
  for(const t of list){
   const li=document.createElement("li");if(t.done)li.className="done";
   const cb=document.createElement("input");cb.type="checkbox";cb.checked=!!t.done;
-  cb.onchange=async()=>{const body={done:cb.checked};if(t.period<key)body.period=key; // dokončená prenesená úloha patrí sem
+  cb.onchange=async()=>{const body={done:cb.checked};
    const prev={done:t.done,period:t.period};Object.assign(t,body,{done:cb.checked?1:0});renderTasks();
    if(!(await send("/api/tasks/"+t.id,"PATCH",body))){Object.assign(t,prev);renderTasks()}};
   const sp=document.createElement("span");sp.className="tt";sp.textContent=t.title;
-  if(t.period<key){const f=document.createElement("span");f.className="from";
-   const d=new Date(t.period+"T00:00");f.textContent=scope==="day"?"z "+d.getDate()+". "+(d.getMonth()+1)+".":"z týždňa "+isoWeek(d);sp.append(f)}
+  let move=null;
+  if(o.overdue){const f=document.createElement("span");f.className="from";const d=new Date(t.period+"T00:00");
+   if(t.scope==="day"){const n=Math.round((o.today-d)/864e5);
+    f.textContent=d.toLocaleDateString("sk-SK",{weekday:"long",day:"numeric",month:"numeric"})+" · "+(n===1?"1 deň":n+(n<5?" dni":" dní"))+" po termíne"}
+   else f.textContent="úloha na týždeň "+isoWeek(d);
+   sp.append(f);
+   move=document.createElement("button");move.type="button";move.className="move";
+   move.textContent=t.scope==="day"?"Na dnes":"Na týždeň";move.title=t.scope==="day"?"Presunúť na dnes":"Presunúť na tento týždeň";
+   move.onclick=async()=>{const prev=t.period;t.period=t.scope==="day"?o.todayKey:o.weekKey;renderTasks();
+    if(!(await send("/api/tasks/"+t.id,"PATCH",{period:t.period}))){t.period=prev;renderTasks()}}}
   const del=document.createElement("button");del.className="del";del.type="button";del.textContent="×";del.title="Zmazať";
   del.onclick=async()=>{const before=tasks;tasks=tasks.filter(x=>x!==t);renderTasks();
    if(!(await send("/api/tasks/"+t.id,"DELETE"))){tasks=before;renderTasks()}};
-  li.append(cb,sp,del);ul.append(li);
+  li.append(cb,sp);if(move)li.append(move);li.append(del);ul.append(li);
  }
 }
 async function send(url,method,body){

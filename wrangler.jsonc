@@ -1,11 +1,13 @@
 {
-  // Evidencia nadčasov – samostatný Worker nadcasy (https://nadcasy.<tvoja-subdomena>.workers.dev)
+  // Navyše (evidencia nadčasov) – samostatný Worker nadcasy (https://nadcasy.<tvoja-subdomena>.workers.dev)
   //  - src/index.js  stránka appky + /api/*
+  //  - public/  ikony a manifest (Cloudflare ich servíruje priamo)
   //  - D1 databáza nadcasy (záznamy, hash hesla); tabuľky si server vytvorí sám pri prvej požiadavke
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "nadcasy",
   "main": "src/index.js",
   "compatibility_date": "2026-11-01",
+  "assets": { "directory": "./public" },
   "d1_databases": [
     { "binding": "DB", "database_name": "nadcasy", "database_id": "ca615a14-0d97-481d-b17b-af77b27e3990" }
   ],

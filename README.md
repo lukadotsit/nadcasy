@@ -1,4 +1,4 @@
-# Evidencia nadčasov
+# Navyše – evidencia nadčasov
 
 Jednoduchá appka na evidenciu nadčasov po dňoch. Dáta sú na Cloudflare (D1), rovnaké na mobile aj na počítači.
 

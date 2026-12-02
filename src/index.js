@@ -1,4 +1,4 @@
-// Evidencia nadčasov — Cloudflare Worker + D1
+// Navyše — evidencia nadčasov, Cloudflare Worker + D1
 // Heslo si nastavíš pri prvom otvorení appky (uloží sa ako hash v D1). Tabuľky sa vytvoria samé.
 // Voliteľne: premenná SETUP_CODE — prvé nastavenie hesla pôjde len s týmto kódom.
 
@@ -199,16 +199,21 @@ button{cursor:pointer;border:1px solid var(--line);background:var(--card);border
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 button.danger{color:var(--neg)}
 input,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:14px}.brand h1{margin:0!important;font-size:20px;line-height:1.2}.logo{width:36px;height:36px;border-radius:9px;flex:none}.tag{font-size:12px;color:var(--muted)}
 label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px}
 `;
 
 const LOGIN_HTML = `<!doctype html><html lang="sk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Nadčasy</title><style>${BASE_CSS}
+<title>Navyše</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#14213d">
+<meta name="apple-mobile-web-app-title" content="Navyše"><meta name="apple-mobile-web-app-capable" content="yes">
+<style>${BASE_CSS}
 .box{max-width:340px;margin:18vh auto 0;padding:28px}
 h1{font-size:20px;margin:0 0 16px}.err{color:var(--neg);font-size:14px;min-height:20px;margin-top:8px}
 </style></head><body>
-<form class="card box" id="f"><h1>Evidencia nadčasov</h1>
+<form class="card box" id="f"><div class="brand"><img src="/icon.svg" alt="" class="logo"><h1>Navyše</h1></div>
 <label for="pw">Heslo</label><input id="pw" type="password" autocomplete="current-password" autofocus>
 <div class="err" id="err"></div><button class="primary" style="width:100%">Prihlásiť</button></form>
 <script>
@@ -218,12 +223,16 @@ if(r.ok)location.reload();else err.textContent=(await r.json().catch(()=>({}))).
 </script></body></html>`;
 
 const SETUP_HTML = (needCode) => `<!doctype html><html lang="sk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Nadčasy</title><style>${BASE_CSS}
+<title>Navyše</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#14213d">
+<meta name="apple-mobile-web-app-title" content="Navyše"><meta name="apple-mobile-web-app-capable" content="yes">
+<style>${BASE_CSS}
 .box{max-width:360px;margin:14vh auto 0;padding:28px}
 h1{font-size:20px;margin:0 0 6px}p{color:var(--muted);font-size:14px;margin:0 0 16px}
 .f{margin-bottom:12px}.err{color:var(--neg);font-size:14px;min-height:20px;margin-bottom:8px}
 </style></head><body>
-<form class="card box" id="f"><h1>Evidencia nadčasov</h1><p>Prvé spustenie — nastav si heslo do appky (aspoň 8 znakov).</p>
+<form class="card box" id="f"><div class="brand"><img src="/icon.svg" alt="" class="logo"><h1>Navyše</h1></div><p>Prvé spustenie — nastav si heslo do appky (aspoň 8 znakov).</p>
 ${needCode ? '<div class="f"><label for="code">Kód na nastavenie</label><input id="code" autocomplete="off"></div>' : ""}
 <div class="f"><label for="pw">Heslo</label><input id="pw" type="password" autocomplete="new-password" autofocus></div>
 <div class="f"><label for="pw2">Heslo znova</label><input id="pw2" type="password" autocomplete="new-password"></div>
@@ -237,9 +246,13 @@ if(r.ok)location.reload();else err.textContent=(await r.json().catch(()=>({}))).
 </script></body></html>`;
 
 const APP_HTML = (env) => `<!doctype html><html lang="sk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Nadčasy</title><style>${BASE_CSS}
+<title>Navyše</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#14213d">
+<meta name="apple-mobile-web-app-title" content="Navyše"><meta name="apple-mobile-web-app-capable" content="yes">
+<style>${BASE_CSS}
 .wrap{max-width:860px;margin:0 auto;padding:20px 16px 60px}
-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}header .brand{margin:0}
 h1{font-size:20px;margin:0}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
 .stat{padding:12px 14px}.stat .k{font-size:12px;color:var(--muted)}.stat .v{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
@@ -261,9 +274,10 @@ dialog h2{font-size:17px;margin:0 0 14px;text-transform:capitalize}
 .calc{font-size:14px;color:var(--muted);margin:4px 0 14px}
 .actions{display:flex;gap:8px;justify-content:space-between}
 .hide-sm{}
-@media (max-width:640px){.stats{grid-template-columns:1fr 1fr}.hide-sm{display:none}th,td{padding:8px 6px}}
+header button{white-space:nowrap}
+@media (max-width:640px){header .tag{display:none}header button{padding:7px 10px;font-size:14px}.stats{grid-template-columns:1fr 1fr}.hide-sm{display:none}th,td{padding:8px 6px}}
 </style></head><body><div class="wrap">
-<header><h1>Evidencia nadčasov</h1><div style="display:flex;gap:8px"><button id="csv">Export CSV</button><button id="logout">Odhlásiť</button></div></header>
+<header><div class="brand"><img src="/icon.svg" alt="" class="logo"><div><h1>Navyše</h1><div class="tag">evidencia nadčasov</div></div></div><div style="display:flex;gap:8px"><button id="csv">Export CSV</button><button id="logout">Odhlásiť</button></div></header>
 <div class="stats">
  <div class="card stat"><div class="k">Zostatok celkom</div><div class="v" id="sBal">–</div></div>
  <div class="card stat"><div class="k">Nadčasy v mesiaci</div><div class="v" id="sOt">–</div></div>
@@ -388,6 +402,6 @@ $("csv").onclick=()=>{
  let out="Dátum;Príchod;Odchod;Prestávka (min);Norma (h);Odpracované (h);Nadčas (h);Čerpanie (h);Poznámka\\n";
  for(const k of Object.keys(entries).sort()){const e=entries[k],c=calc(e),h=m=>m==null?"":(m/60).toFixed(2).replace(".",",");
   out+=[k,e.start||"",e.end||"",e.break_min,h(e.norm_min),h(c.worked),e.start?h(c.ot):"",h(c.comp),q(e.note)].join(";")+"\\n"}
- const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\\ufeff"+out],{type:"text/csv"}));a.download="nadcasy.csv";a.click()};
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\\ufeff"+out],{type:"text/csv"}));a.download="navyse-nadcasy.csv";a.click()};
 load();
 </script></body></html>`;
